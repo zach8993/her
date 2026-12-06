@@ -26,9 +26,9 @@ jobs:
           npm install --no-audit --no-fund
           rm -rf www && cp -r ../app www
           npx cap add android
-          cp plugin/*.java android/app/src/main/java/app/her/zach/
+          cp plugin/*.java plugin/*.kt android/app/src/main/java/app/her/zach/
           python3 patch_manifest.py android/app/src/main/AndroidManifest.xml
-          sed -i "s#dependencies {#dependencies {\n    implementation 'com.google.android.gms:play-services-auth:21.3.0'#" android/app/build.gradle
+          sed -i "s#dependencies {#dependencies {\n    implementation 'com.google.android.gms:play-services-auth:21.3.0'\n    implementation 'com.google.ai.edge.litertlm:litertlm-android:latest.release'#" android/app/build.gradle
           grep -n play-services-auth android/app/build.gradle
           npx cap sync android
           cd android

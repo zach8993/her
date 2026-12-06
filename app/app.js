@@ -178,6 +178,12 @@ function setBrainStatus(state, text) {
 }
 
 async function wake(mode = 'chat') {
+  if (usePhoneBrain()) {
+    if (engine && loadedModel?.startsWith('phone:')) return engine;
+    if (loading) return loading;
+    loading = wakePhone().catch(e => { setBrainStatus('bad', 'Could not wake her: ' + errText(e)); engine = null; loadedModel = null; throw e; });
+    try { return await loading; } finally { loading = null; }
+  }
   if (engine && loadedModel === modelId(chosenModel(mode))) return engine;
   if (loading) { await loading.catch(() => {}); if (engine && loadedModel === modelId(chosenModel(mode))) return engine; }
   if (loading) return loading;
@@ -213,6 +219,60 @@ async function wake(mode = 'chat') {
     }
   })();
   try { return await loading; } finally { loading = null; }
+}
+
+/* Phone brain: Google's LiteRT-LM engine inside the Android app, running on the phone's processor */
+const usePhoneBrain = () => !!CAP && settings.phoneEngine !== 'webgpu';
+function phoneEngine() {
+  const B = CAP.Plugins.HerBrain;
+  let stopped = false;
+  async function* stream(messages) {
+    const sys = messages.filter(m => m.role === 'system').map(m => m.content).join('\n\n');
+    const rest = messages.filter(m => m.role !== 'system');
+    const last = rest.pop() || { content: '' };
+    const who = self('userName') || 'Zach';
+    const transcript = rest.map(m => (m.role === 'user' ? who : 'You') + ': ' + m.content).join('\n\n');
+    const prompt = (transcript ? 'Conversation so far:\n' + transcript + '\n\n' + who + ' now says:\n' : '') + last.content;
+    const queue = []; let done = false, err = null, ping = null, acc = '';
+    const h = await B.addListener('token', ev => { if (ev.error) err = ev.error; if (ev.done) done = true; if (ev.text != null) queue.push(ev.text); ping?.(); });
+    stopped = false;
+    try {
+      await B.generate({ system: sys, prompt });
+      for (;;) {
+        while (queue.length) {
+          let t = queue.shift();
+          if (acc && t.startsWith(acc)) { const d = t.slice(acc.length); acc = t; t = d; } else acc += t;   // works whether the engine sends pieces or the whole text so far
+          if (t && !stopped) yield { choices: [{ delta: { content: t } }] };
+        }
+        if (err) throw new Error(err);
+        if (done || stopped) break;
+        await new Promise(r => { ping = r; if (queue.length || done || err) r(); });
+      }
+    } finally { h.remove(); }
+  }
+  return {
+    interruptGenerate() { stopped = true; },
+    chat: { completions: { async create({ messages, stream: s }) {
+      if (s) return stream(messages);
+      let out = ''; for await (const c of stream(messages)) out += c.choices[0].delta.content;
+      return { choices: [{ message: { content: out } }] };
+    } } },
+  };
+}
+async function wakePhone() {
+  const B = CAP.Plugins.HerBrain;
+  const st = await B.status();
+  if (!st.downloaded) {
+    setBrainStatus('busy', 'Downloading her phone brain (about 1.6 GB, one time)…');
+    const h = await B.addListener('progress', p => { const pct = p.total > 0 ? Math.round(p.done / p.total * 100) : 0; $('#loadBar').style.width = pct + '%'; $('#loadText').textContent = `Downloading her phone brain… ${pct}% (${(p.done / 1e9).toFixed(2)} GB)`; $('#devLine').textContent = `Downloading brain ${pct}%`; });
+    try { await B.download(); } finally { h.remove(); }
+  }
+  setBrainStatus('busy', 'Waking up her phone brain…');
+  await B.load();
+  engine = phoneEngine(); loadedModel = 'phone:Qwen2.5-1.5B';
+  $('#loadBar').style.width = '100%';
+  setBrainStatus('ok', 'Awake: phone brain (Qwen2.5 1.5B, runs on the processor)');
+  return engine;
 }
 
 /* Test brain for checking the app without a GPU (?mock in the address) */
@@ -335,7 +395,7 @@ async function designTheme(request, msg) {
   return `(App note: you just restyled the app${d.preset ? ' using the ' + d.preset + ' preset' : ''}${d.font ? ' with ' + d.font + ' lettering' : ''}. ${why ? 'Your reason: ' + why : ''} Tell ${self('userName')} what you went for, in words, never color codes. Do not use [[theme]].)`;
 }
 
-const CODE_RE = /```|\b(code|coding|script|python|javascript|html|css|program(ming)?|function|bug|debug|compile|arduino|api|json|regex|powershell|batch file|web ?page|website|github|variable|syntax|traceback|stack trace|node\.?js|raspberry pi)\b/i;
+const CODE_RE = /```|\b(code|coding|script|python|javascript|html|css|program(ming)?|bug|debug|compile|arduino|json|regex|powershell|batch file|web ?page|website|github|syntax|traceback|stack trace|node\.?js|raspberry pi)\b/i;
 async function send(text, opts = {}) {
   text = text.trim(); if (!text || busy) return;
   $('#input').value = ''; autoGrow();
@@ -844,6 +904,7 @@ $('#letHerStyle').onclick = () => { go('chatView'); send('Restyle the app howeve
 async function renderBrain() {
   const g = await getGpuInfo(); f16 = g.ok ? !!g.f16 : true;
   $('#devCard').innerHTML = `<div class="row"><b class="grow">This device: ${esc(settings.deviceName)} (${deviceKind()})</b><span class="pill ${g.ok ? '' : 'off'}">${g.ok ? 'can run her' : 'can\'t run her here'}</span></div><div class="hint" style="margin:6px 0 0">Graphics: ${esc(g.name)}${nativeSys ? ` · RAM: ${nativeSys.totalRAM} GB · ${esc(nativeSys.cpu || '')}` : navigator.deviceMemory ? ` · RAM: ${navigator.deviceMemory}+ GB` : ''}${navigator.hardwareConcurrency ? ` · ${navigator.hardwareConcurrency} CPU threads` : ''}</div>${g.ok ? '' : '<p class="hint" style="margin:8px 0 0">Open this in an up-to-date Chrome. On Android, Chrome 121 or newer.</p>'}`;
+  if (usePhoneBrain()) $('#devCard').insertAdjacentHTML('beforeend', '<p class="hint" style="margin:8px 0 0">On this phone she uses her <b>phone brain</b> (Qwen2.5 1.5B) through Google\'s on-device AI engine. It runs on the phone\'s processor, because phone graphics chips can\'t run the brains below yet. One-time download: about 1.6 GB.</p>');
   const pick = autoPick();
   let vram = {}; try { if (!MOCK) { const W = await lib(); for (const m of MODELS) vram[m.key] = W.prebuiltAppConfig.model_list.find(x => x.model_id === modelId(m))?.vram_required_MB; } } catch {}
   $('#modelList').innerHTML = [`<label class="model ${settings.model === 'auto' ? 'on' : ''}"><input type="radio" name="mdl" value="auto" ${settings.model === 'auto' ? 'checked' : ''}><div class="grow"><b>Let her decide</b><div class="hint" style="margin:0">She picks the best brain for whatever device she's on. Here: ${MODELS.find(m => m.key === pick).label}.</div></div></label>`,
@@ -1020,7 +1081,7 @@ function renderAll() { renderAvatars(); renderChatList(); renderSelf(); renderTe
   setBrainStatus('', 'Asleep');
   if (settings.autoWake) {
     const W = MOCK ? null : await lib().catch(() => null);
-    const cached = MOCK || (W && await W.hasModelInCache(modelId(chosenModel())).catch(() => false));
+    const cached = MOCK || (usePhoneBrain() ? (await CAP.Plugins.HerBrain.status().catch(() => ({}))).downloaded : (W && await W.hasModelInCache(modelId(chosenModel())).catch(() => false)));
     if (cached) wake().catch(() => {}); else setBrainStatus('', 'Needs her brain: open Brain and tap Wake her up');
   }
   if (settings.autoSync && settings.driveLinked) syncNow(false);
