@@ -1,4 +1,5 @@
 # Adds the permissions Her needs (microphone, seeing which apps are installed) to the Android manifest.
+# Signed with the permanent key stored in the repo secrets.
 import re, sys
 p = sys.argv[1]; s = open(p).read()
 perms = ['android.permission.RECORD_AUDIO', 'android.permission.MODIFY_AUDIO_SETTINGS', 'android.permission.POST_NOTIFICATIONS']
