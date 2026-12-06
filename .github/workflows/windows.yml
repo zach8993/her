@@ -1,0 +1,33 @@
+name: Windows app
+on:
+  push:
+    branches: [main]
+    paths: ['windows/**', 'tools/**', '.github/workflows/windows.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - run: bash tools/build-stt.sh
+      - name: Package for Windows
+        run: |
+          set -e
+          cd windows
+          npm install --no-audit --no-fund --no-save electron@45.6.1 @electron/packager@20.3.1 onnxruntime-web@1.31.0-dev.20260914-8d85527a0
+          npx electron-packager . Her --platform=win32 --arch=x64 --electron-version=45.6.1 --out=../out --overwrite --ignore='^/node_modules'
+          cd ..
+          cp -r app "out/Her-win32-x64/web"
+          mkdir -p "out/Her-win32-x64/web/lib/ort"
+          cp windows/node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded*.{mjs,wasm} "out/Her-win32-x64/web/lib/ort/"
+          cd out && mv Her-win32-x64 "Her for Windows" && zip -qr ../Her-Windows.zip "Her for Windows"
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: windows-latest
+          name: Her for Windows (latest)
+          body: Unzip, then open Her.exe inside the "Her for Windows" folder.
+          files: Her-Windows.zip

@@ -1,0 +1,9 @@
+{
+  "name": "her",
+  "productName": "Her",
+  "version": "1.0.0",
+  "description": "Your own AI that lives on your devices",
+  "main": "main.js",
+  "author": "Zach",
+  "license": "UNLICENSED"
+}

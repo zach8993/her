@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#120f17">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Her</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Permanent+Marker&family=Rubik+Wet+Paint&family=Rubik+Spray+Paint&family=Sedgwick+Ave+Display&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #120f17; --wall: #1a1621; --panel: #221d2b; --panel2: #2c2537; --line: #3a3147;
+    --text: #f3eefa; --muted: #a99fb8; --accent: #ff2e93; --spray1: #ff2e93; --spray2: #14c8ff; --spray3: #c6ff1a;
+    --bubble: #2c2537; --good: #3ee08f; --bad: #ff5a5a;
+    --head: 'Permanent Marker', cursive; --body: 'Space Grotesk', system-ui, 'Segoe UI', sans-serif;
+    --r: 18px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { background: var(--bg); color: var(--text); font: 16px/1.55 var(--body); overflow: hidden; -webkit-tap-highlight-color: transparent; }
+  /* the wall: spray blobs + grain */
+  .wall { position: fixed; inset: 0; z-index: 0; pointer-events: none;
+    background:
+      radial-gradient(38vmax 30vmax at 92% 8%, color-mix(in srgb, var(--spray1) 32%, transparent), transparent 70%),
+      radial-gradient(34vmax 28vmax at 8% 96%, color-mix(in srgb, var(--spray2) 26%, transparent), transparent 70%),
+      radial-gradient(22vmax 18vmax at 70% 88%, color-mix(in srgb, var(--spray3) 16%, transparent), transparent 70%),
+      var(--bg); }
+  .wall::after { content: ""; position: absolute; inset: 0; opacity: .16; mix-blend-mode: overlay;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); }
+  button, input, textarea, select { font: inherit; color: inherit; }
+  button { cursor: pointer; border: 2px solid var(--line); background: var(--panel2); border-radius: 12px; padding: 8px 14px; min-height: 42px; transition: border-color .15s, transform .05s; }
+  button:hover { border-color: var(--accent); }
+  button:active { transform: translateY(1px); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; }
+  button.ghost { background: transparent; border-color: transparent; }
+  button.ghost:hover { background: var(--panel2); border-color: transparent; }
+  button.small { min-height: 32px; padding: 3px 10px; font-size: 14px; border-radius: 10px; }
+  button:disabled { opacity: .45; cursor: default; }
+  input[type=text], input[type=password], input[type=number], textarea, select { width: 100%; background: var(--bg); border: 2px solid var(--line); border-radius: 12px; padding: 10px 12px; outline: none; }
+  input:focus, textarea:focus, select:focus { border-color: var(--accent); }
+  textarea { resize: vertical; }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  input[type=color] { width: 44px; height: 36px; border: 2px solid var(--line); border-radius: 10px; background: none; padding: 2px; cursor: pointer; }
+  a { color: var(--spray2); }
+  .h { font-family: var(--head); letter-spacing: .5px; font-weight: 400; }
+
+  .app { position: relative; display: grid; grid-template-columns: 284px 1fr; height: 100dvh; }
+  /* sidebar */
+  aside { background: color-mix(in srgb, var(--wall) 88%, transparent); border-right: 2px solid var(--line); display: flex; flex-direction: column; min-height: 0; backdrop-filter: blur(6px); }
+  .me { display: flex; align-items: center; gap: 10px; padding: 16px 14px 10px; cursor: pointer; }
+  .me .face { width: 52px; height: 52px; flex: none; border-radius: 16px; background: var(--panel2); border: 2px solid var(--line); overflow: hidden; display: grid; place-items: center; }
+  .me .face svg { width: 62px; height: 62px; margin-top: 8px; }
+  .me .nm { font-family: var(--head); font-size: 22px; line-height: 1.1; color: var(--spray3); text-shadow: 2px 2px 0 #000; }
+  .me .sub { font-size: 12px; color: var(--muted); }
+  .newchat { margin: 4px 12px 10px; display: flex; align-items: center; gap: 8px; justify-content: center; }
+  .chats { flex: 1; overflow: auto; padding: 0 8px; min-height: 0; }
+  .chats .lbl { font-size: 12px; color: var(--muted); padding: 8px 8px 4px; text-transform: uppercase; letter-spacing: 1px; }
+  .chat-item { display: flex; align-items: center; gap: 4px; border-radius: 10px; padding: 7px 8px; cursor: pointer; color: var(--muted); font-size: 15px; }
+  .chat-item span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .chat-item:hover, .chat-item.on { background: var(--panel2); color: var(--text); }
+  .chat-item .x { visibility: hidden; min-height: 26px; padding: 0 7px; border: none; background: none; }
+  .chat-item:hover .x { visibility: visible; }
+  .chat-item .dev { font-size: 11px; opacity: .7; }
+  .nav { border-top: 2px solid var(--line); padding: 8px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+  .nav button { border: none; background: none; font-size: 13px; padding: 6px 2px; min-height: 52px; display: flex; flex-direction: column; align-items: center; gap: 2px; color: var(--muted); border-radius: 10px; }
+  .nav button b { font-size: 19px; line-height: 1; }
+  .nav button.on, .nav button:hover { background: var(--panel2); color: var(--text); }
+  .devline { font-size: 12px; color: var(--muted); padding: 0 14px 12px; display: flex; gap: 8px; align-items: center; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex: none; }
+  .dot.ok { background: var(--good); box-shadow: 0 0 8px var(--good); } .dot.bad { background: var(--bad); } .dot.busy { background: var(--spray2); animation: pulse 1s infinite; }
+  @keyframes pulse { 50% { opacity: .3; } }
+
+  /* main */
+  main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  header { display: flex; align-items: center; gap: 10px; padding: 10px 16px; min-height: 58px; }
+  header .title { flex: 1; font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  #menuBtn { display: none; }
+  .chip { font-size: 13px; padding: 4px 10px; border-radius: 20px; background: var(--panel); border: 2px solid var(--line); display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; cursor: pointer; }
+  .view { display: none; flex: 1; overflow: auto; min-height: 0; }
+  .view.on { display: flex; flex-direction: column; }
+  .page { max-width: 820px; width: 100%; margin: 0 auto; padding: 12px 20px 80px; }
+  .page h1 { font-family: var(--head); font-weight: 400; font-size: 38px; margin: 6px 0 2px; color: var(--spray1); text-shadow: 3px 3px 0 #000; transform: rotate(-1.2deg); transform-origin: left; }
+  .page h2 { font-size: 18px; margin: 26px 0 8px; }
+  .hint { color: var(--muted); font-size: 14px; margin: 0 0 12px; }
+  .card { background: color-mix(in srgb, var(--panel) 92%, transparent); border: 2px solid var(--line); border-radius: var(--r); padding: 16px; margin-bottom: 12px; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .grow { flex: 1; min-width: 0; }
+  label.f { display: block; font-size: 14px; color: var(--muted); margin: 10px 0 4px; }
+  .switch { display: flex; align-items: center; gap: 12px; padding: 8px 0; cursor: pointer; }
+  .switch input { width: 22px; height: 22px; accent-color: var(--accent); flex: none; }
+
+  /* chat */
+  #messages { flex: 1; overflow: auto; padding: 8px 0 16px; }
+  .msg { max-width: 780px; margin: 0 auto 20px; padding: 0 20px; display: flex; gap: 12px; }
+  .msg .av { width: 38px; height: 38px; flex: none; border-radius: 12px; background: var(--panel2); border: 2px solid var(--line); overflow: hidden; display: grid; place-items: center; }
+  .msg .av svg { width: 48px; height: 48px; margin-top: 6px; }
+  .msg.user { justify-content: flex-end; }
+  .msg.user .body { background: var(--bubble); border: 2px solid var(--line); border-radius: 20px 20px 6px 20px; padding: 9px 15px; max-width: 85%; }
+  .msg.ai .body { flex: 1; min-width: 0; padding-top: 6px; }
+  .body .content { overflow-wrap: anywhere; }
+  .body .content p { margin: 0 0 10px; } .body .content p:last-child { margin-bottom: 0; }
+  .body pre { background: #0b0a0e; border: 2px solid var(--line); border-radius: 12px; padding: 10px 12px; overflow: auto; font-size: 14px; }
+  .body code { font-family: Consolas, ui-monospace, monospace; font-size: 14px; background: #0b0a0e; padding: 1px 5px; border-radius: 5px; }
+  .body pre code { padding: 0; background: none; }
+  .body ul, .body ol { margin: 4px 0 10px; padding-left: 22px; }
+  .acts { display: flex; gap: 2px; margin-top: 6px; flex-wrap: wrap; align-items: center; }
+  .acts button { min-height: 30px; padding: 0 8px; font-size: 14px; border: none; background: none; color: var(--muted); border-radius: 8px; }
+  .acts button:hover { background: var(--panel2); color: var(--text); }
+  .acts .tag { font-size: 12px; color: var(--muted); border: 1px solid var(--line); border-radius: 20px; padding: 1px 9px; }
+  .acts .tag.did { color: var(--spray3); border-color: color-mix(in srgb, var(--spray3) 40%, transparent); }
+  .typing::after { content: "▍"; animation: pulse .9s steps(1) infinite; color: var(--accent); }
+  .editor textarea { min-height: 110px; margin-top: 8px; }
+  .empty { max-width: 640px; margin: 6vh auto 0; text-align: center; padding: 0 20px; }
+  .empty .big svg { width: 210px; height: 210px; filter: drop-shadow(4px 6px 0 #0008); }
+  .empty h2 { font-family: var(--head); font-weight: 400; font-size: 40px; margin: 4px 0; color: var(--spray3); text-shadow: 3px 3px 0 #000; transform: rotate(-2deg); }
+  .empty p { color: var(--muted); margin: 0; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 18px; }
+  .chips button { font-size: 14px; border-radius: 20px; background: var(--panel); }
+
+  .composer { padding: 6px 16px calc(14px + env(safe-area-inset-bottom)); }
+  .box { max-width: 780px; margin: 0 auto; background: var(--panel); border: 2px solid var(--line); border-radius: 22px; padding: 8px 8px 8px 14px; box-shadow: 0 8px 30px #0006, 4px 4px 0 var(--spray1); }
+  .box:focus-within { border-color: var(--accent); }
+  #input { border: none; background: none; padding: 6px 0; min-height: 28px; max-height: 200px; resize: none; display: block; }
+  .box .tools { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+  .box .tools .sp { flex: 1; }
+  .round { width: 40px; height: 40px; min-height: 40px; padding: 0; border-radius: 50%; display: grid; place-items: center; font-size: 18px; }
+  #sendBtn { background: var(--accent); border-color: var(--accent); color: #fff; }
+  #micBtn.live { background: var(--bad); border-color: var(--bad); color: #fff; animation: pulse 1s infinite; }
+  .foot { text-align: center; font-size: 12px; color: var(--muted); margin-top: 6px; }
+
+  /* lists */
+  .item { display: flex; gap: 10px; align-items: flex-start; padding: 9px 0; border-bottom: 1px solid var(--line); }
+  .item:last-child { border-bottom: none; }
+  .item .text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .item .sub { font-size: 13px; color: var(--muted); }
+  .progress { height: 10px; background: var(--bg); border-radius: 10px; overflow: hidden; margin-top: 10px; border: 2px solid var(--line); }
+  .progress > div { height: 100%; width: 0; background: linear-gradient(90deg, var(--spray1), var(--spray2), var(--spray3)); transition: width .3s; }
+  .drop { border: 3px dashed var(--line); border-radius: var(--r); padding: 26px; text-align: center; color: var(--muted); cursor: pointer; }
+  .drop.over { border-color: var(--accent); color: var(--text); }
+  .pill { font-size: 12px; padding: 2px 9px; border-radius: 20px; background: color-mix(in srgb, var(--good) 20%, transparent); color: var(--good); white-space: nowrap; }
+  .pill.off { background: var(--panel2); color: var(--muted); }
+  .models { display: grid; gap: 8px; }
+  .model { display: flex; gap: 12px; align-items: center; padding: 12px; border: 2px solid var(--line); border-radius: 14px; cursor: pointer; }
+  .model.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+  .model input { accent-color: var(--accent); width: 20px; height: 20px; }
+
+  /* self page */
+  .selfhero { display: grid; grid-template-columns: 240px 1fr; gap: 20px; align-items: center; }
+  .selfhero .pic { background: var(--panel); border: 2px solid var(--line); border-radius: 24px; padding: 6px; }
+  .selfhero .pic svg { width: 100%; height: auto; display: block; }
+  .selfhero .nm { font-family: var(--head); font-size: 44px; line-height: 1; color: var(--spray3); text-shadow: 3px 3px 0 #000; }
+  .lookgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+  .lookgrid .c { display: flex; gap: 8px; align-items: center; }
+  .swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; }
+  .sw { border: 2px solid var(--line); border-radius: 14px; padding: 10px; cursor: pointer; text-align: left; background: var(--panel); min-height: 0; }
+  .sw .bar { display: flex; height: 26px; border-radius: 8px; overflow: hidden; margin-bottom: 6px; }
+  .sw .bar i { flex: 1; }
+  .colors { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
+  .colors label { display: flex; gap: 10px; align-items: center; font-size: 14px; }
+  .notebox { border-left: 4px solid var(--spray2); padding: 6px 12px; margin: 6px 0; background: var(--panel2); border-radius: 0 10px 10px 0; }
+
+  /* conversation mode */
+  .talk { position: fixed; inset: 0; z-index: 60; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px 20px calc(24px + env(safe-area-inset-bottom));
+    background: radial-gradient(60vmax 50vmax at 50% 35%, color-mix(in srgb, var(--spray1) 28%, transparent), transparent 70%), color-mix(in srgb, var(--bg) 94%, transparent); backdrop-filter: blur(8px); text-align: center; }
+  .talk.on { display: flex; }
+  .talk-top { position: absolute; top: calc(14px + env(safe-area-inset-top)); left: 0; right: 0; font-size: 22px; color: var(--spray3); }
+  .talk-face { width: min(62vw, 300px); aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center; position: relative; transition: transform .2s; }
+  .talk-face svg { width: 100%; height: 100%; filter: drop-shadow(5px 8px 0 #0009); }
+  .talk-face::before { content: ""; position: absolute; inset: -14px; border-radius: 50%; border: 6px solid var(--spray2); opacity: 0; transform: scale(calc(.92 + var(--lvl, 0) * .5)); transition: transform .08s, opacity .2s; }
+  .talk.listening .talk-face::before { opacity: .8; }
+  .talk.thinking .talk-face { animation: think 1.2s ease-in-out infinite; }
+  .talk.speaking .talk-face { animation: bob .45s ease-in-out infinite alternate; }
+  .talk.speaking .talk-face::before { opacity: .9; border-color: var(--spray1); animation: ring .7s ease-out infinite; }
+  @keyframes bob { from { transform: translateY(0) rotate(-1.5deg); } to { transform: translateY(-8px) rotate(1.5deg); } }
+  @keyframes think { 50% { transform: scale(.96) rotate(-3deg); } }
+  @keyframes ring { from { transform: scale(.95); opacity: .9; } to { transform: scale(1.18); opacity: 0; } }
+  .talk-state { font-size: 30px; color: var(--spray1); text-shadow: 3px 3px 0 #000; }
+  .talk-you { color: var(--muted); max-width: 640px; min-height: 1.5em; }
+  .talk-her { max-width: 680px; max-height: 26vh; overflow: auto; font-size: 18px; }
+  .talk-btns { display: flex; gap: 12px; margin-top: 6px; }
+  .talk-btns .round { width: 54px; height: 54px; font-size: 22px; }
+  .talk.muted .talk-face { opacity: .55; }
+  /* code blocks */
+  .codebar { display: flex; gap: 6px; align-items: center; margin: -4px 0 10px; flex-wrap: wrap; }
+  .codebar .fn { font-size: 13px; color: var(--muted); font-family: Consolas, ui-monospace, monospace; margin-right: auto; }
+  .codebar button { min-height: 30px; padding: 2px 10px; font-size: 13px; border-radius: 9px; }
+  .runout { border: 2px solid var(--line); border-radius: 12px; padding: 10px 12px; margin: 0 0 12px; background: var(--panel); }
+  .runout pre { margin: 6px 0; max-height: 260px; }
+  .runout.bad { border-color: var(--bad); }
+  .toast { position: fixed; bottom: 120px; left: 50%; transform: translateX(-50%) rotate(-1deg); background: var(--panel2); border: 2px solid var(--accent); padding: 10px 18px; border-radius: 16px; opacity: 0; transition: opacity .25s; pointer-events: none; z-index: 50; max-width: 90vw; text-align: center; box-shadow: 4px 4px 0 #000; }
+  .toast.show { opacity: 1; }
+  .scrim { display: none; }
+
+  @media (max-width: 820px) {
+    .app { grid-template-columns: 1fr; }
+    aside { position: fixed; z-index: 30; top: 0; bottom: 0; left: 0; width: 86vw; max-width: 330px; transform: translateX(-105%); transition: transform .22s; background: var(--wall); }
+    body.drawer aside { transform: none; }
+    body.drawer .scrim { display: block; position: fixed; inset: 0; background: #0008; z-index: 20; }
+    #menuBtn { display: grid; }
+    header { padding: calc(6px + env(safe-area-inset-top)) 10px 6px; min-height: 52px; }
+    .msg { padding: 0 14px; } .msg .av { display: none; }
+    .msg.user .body { max-width: 92%; }
+    .selfhero { grid-template-columns: 1fr; } .selfhero .pic { max-width: 260px; margin: 0 auto; }
+    .page h1 { font-size: 32px; }
+    .empty .big svg { width: 170px; height: 170px; }
+    .composer { padding: 4px 10px calc(10px + env(safe-area-inset-bottom)); }
+  }
+</style>
+</head>
+<body>
+<div class="wall"></div>
+<div class="scrim" id="scrim"></div>
+<div class="app">
+  <aside>
+    <div class="me" data-go="selfView" title="Her">
+      <div class="face" id="sideFace"></div>
+      <div><div class="nm" id="sideName">???</div><div class="sub" id="sideSub">no name yet</div></div>
+    </div>
+    <button class="newchat" id="newChatBtn">✚ New chat</button>
+    <div class="chats" id="chatList"></div>
+    <div class="nav">
+      <button data-go="selfView"><b>🎨</b>Her</button>
+      <button data-go="teachView"><b>🧠</b>Teach</button>
+      <button data-go="docsView"><b>📄</b>Docs</button>
+      <button data-go="styleView"><b>🖌️</b>Style</button>
+      <button data-go="brainView"><b>⚡</b>Brain</button>
+      <button data-go="syncView"><b>🔄</b>Sync</button>
+    </div>
+    <div class="devline"><span class="dot" id="brainDot"></span><span id="devLine">Starting…</span></div>
+  </aside>
+
+  <main>
+    <header>
+      <button class="round ghost" id="menuBtn" aria-label="Menu">☰</button>
+      <div class="title" id="headTitle">New chat</div>
+      <span class="chip" id="modeChip" title="Switch brains for this chat" style="display:none"></span>
+      <button class="chip" id="talkChip" title="Conversation mode">🎧 Talk</button>
+      <span class="chip" id="syncChip" data-go="syncView" title="Sync">🔄 <span id="syncChipText">not set up</span></span>
+    </header>
+
+    <!-- CHAT -->
+    <section class="view on" id="chatView">
+      <div id="messages"></div>
+      <div class="composer">
+        <div class="box">
+          <textarea id="input" rows="1" placeholder="Talk to her…"></textarea>
+          <div class="tools">
+            <button class="round ghost" id="attachBtn" title="Give her a file">📎</button>
+            <button class="round ghost" id="speakToggle" title="Read replies aloud">🔈</button>
+            <span class="sp"></span>
+            <button class="round" id="talkBtn" title="Conversation mode: just talk">🎧</button>
+            <button class="round" id="micBtn" title="Say one message">🎤</button>
+            <button class="round" id="sendBtn" title="Send">➤</button>
+          </div>
+        </div>
+        <div class="foot" id="footNote">Runs on this device · private</div>
+      </div>
+    </section>
+
+    <!-- SELF -->
+    <section class="view" id="selfView"><div class="page">
+      <div class="selfhero">
+        <div class="pic" id="selfPic"></div>
+        <div>
+          <div class="nm" id="selfName">???</div>
+          <p class="hint" id="selfSince"></p>
+          <p id="selfLookText" class="hint"></p>
+          <div class="row">
+            <button class="primary" id="letHerDesign">✨ Let her redesign herself</button>
+            <button id="randomLook">🎲 Surprise me</button>
+          </div>
+        </div>
+      </div>
+      <h2>Her name</h2>
+      <div class="card">
+        <p class="hint">She doesn't have a name yet. When you've talked for a while, ask her to pick one. She can also choose it herself once you say it's time.</p>
+        <label class="switch"><input type="checkbox" id="nameAllowed"> It's time. She may pick her own name.</label>
+        <div class="row"><input type="text" id="nameInput" class="grow" placeholder="(no name yet)"><button id="saveName">Save</button></div>
+      </div>
+      <h2>Her look</h2>
+      <div class="card"><div class="lookgrid" id="lookGrid"></div><label class="f">Her tag (sprayed behind her)</label><input type="text" id="tagInput" maxlength="14"></div>
+      <h2>Personality</h2>
+      <div class="card">
+        <textarea id="personality" rows="7"></textarea>
+        <div class="row" style="margin-top:8px"><button id="savePersonality">Save personality</button><button class="ghost" id="resetPersonality">Back to gaming buddy</button></div>
+      </div>
+      <h2>Voice</h2>
+      <div class="card">
+        <label class="f">Her voice on this device</label><select id="voiceSel"></select>
+        <div class="row"><div class="grow"><label class="f">Speed</label><input type="range" id="voiceRate" min="0.7" max="1.4" step="0.05"></div><div class="grow"><label class="f">Pitch</label><input type="range" id="voicePitch" min="0.6" max="1.6" step="0.05"></div></div>
+        <div class="row" style="margin-top:8px"><button id="voiceTest">▶ Test voice</button><label class="switch"><input type="checkbox" id="autoSpeak"> Read every reply aloud</label></div>
+      </div>
+      <h2>Her journal</h2>
+      <p class="hint">What she's noticed about herself as she grows. She writes these.</p>
+      <div class="card" id="journalList"></div>
+      <h2>Notes between her two selves</h2>
+      <div class="card" id="notesList"></div>
+      <h2>You</h2>
+      <div class="card"><label class="f">What should she call you?</label><div class="row"><input type="text" id="userName" class="grow"><button id="saveUserName">Save</button></div></div>
+    </div></section>
+
+    <!-- TEACH -->
+    <section class="view" id="teachView"><div class="page">
+      <h1>Teach her</h1>
+      <p class="hint">Facts she always keeps in mind. You can also say "remember that…" in chat. Both of her selves share these.</p>
+      <div class="card">
+        <div class="row"><input type="text" id="factInput" class="grow" placeholder="e.g. My Ally X is called zshandy"><button class="primary" id="addFact">Add</button></div>
+        <div id="factList" style="margin-top:8px"></div>
+      </div>
+      <h2>Corrections</h2>
+      <p class="hint">Press ✏️ under any of her answers to fix it, or 👍 to keep a good one. She uses these when a similar question comes up.</p>
+      <div class="card" id="lessonList"></div>
+    </div></section>
+
+    <!-- DOCS -->
+    <section class="view" id="docsView"><div class="page">
+      <h1>Documents</h1>
+      <p class="hint">Give her PDFs, text files, notes or config files. She'll look things up in them when you ask.</p>
+      <div class="drop" id="drop">Drop files here or tap to pick<br><small>PDF, TXT, MD, INI, CFG, JSON, CSV, code files</small></div>
+      <input type="file" id="fileInput" multiple hidden>
+      <div class="card" id="docList" style="margin-top:12px"></div>
+    </div></section>
+
+    <!-- STYLE -->
+    <section class="view" id="styleView"><div class="page">
+      <h1>Style</h1>
+      <p class="hint">Pick a look, tweak any color, or let her restyle the app herself. Both devices share the style.</p>
+      <div class="row" style="margin-bottom:12px"><button class="primary" id="letHerStyle">✨ Let her restyle the app</button><button id="resetStyle">Reset</button></div>
+      <div class="swatches" id="swatches"></div>
+      <h2>Colors</h2>
+      <div class="card colors" id="colorPickers"></div>
+      <h2>Lettering</h2>
+      <div class="card"><select id="fontSel"></select></div>
+    </div></section>
+
+    <!-- BRAIN -->
+    <section class="view" id="brainView"><div class="page">
+      <h1>Brain</h1>
+      <p class="hint">Her brain runs on this device's own chip, memory and storage. Each device downloads it once.</p>
+      <div class="card" id="devCard">Checking this device…</div>
+      <h2>Which brain</h2>
+      <div class="models" id="modelList"></div>
+      <div class="card" style="margin-top:12px">
+        <div class="row"><span class="dot" id="loadDot"></span><div class="grow" id="loadText">Not loaded</div><button class="primary" id="loadBtn">Wake her up</button></div>
+        <div class="progress"><div id="loadBar"></div></div>
+      </div>
+      <h2>Behavior</h2>
+      <div class="card">
+        <label class="f">Creativity: <span id="tempVal"></span></label><input type="range" id="temp" min="0" max="1.2" step="0.05">
+        <label class="switch"><input type="checkbox" id="autoWake"> Wake her up automatically when the app opens</label>
+        <label class="switch"><input type="checkbox" id="allowWeb"> Let her look things up online</label>
+        <label class="switch"><input type="checkbox" id="autoCoder"> Switch to her coding brain in coding chats <span class="hint" style="margin:0">(Qwen2.5-Coder: about 5 GB once on a PC, 1 GB on a phone)</span></label>
+      </div>
+      <h2>Downloaded brains</h2>
+      <div class="card"><div id="cachedList" class="hint">…</div><button class="small" id="clearCache">Delete all downloaded brains on this device</button></div>
+    </div></section>
+
+    <!-- SYNC -->
+    <section class="view" id="syncView"><div class="page">
+      <h1>Sync</h1>
+      <p class="hint">Each device runs its own self. They compare notes through your Google Drive, in a hidden app folder only this app can see.</p>
+      <div class="card">
+        <label class="f">This self lives on</label>
+        <div class="row"><input type="text" id="devName" class="grow"><button id="saveDevName">Save</button></div>
+      </div>
+      <div class="card">
+        <div class="row"><span class="dot" id="driveDot"></span><div class="grow" id="driveText">Google Drive not connected</div><button class="primary" id="driveBtn">Connect Google Drive</button></div>
+        <label class="switch"><input type="checkbox" id="wifiOnly"> Wi‑Fi only (never sync over mobile data)</label>
+        <label class="switch"><input type="checkbox" id="autoSync"> Compare notes automatically (on open and every 10 minutes)</label>
+        <div class="row"><button id="syncNow">🔄 Compare notes now</button><span class="hint" id="lastSync" style="margin:0"></span></div>
+      </div>
+      <details class="card"><summary style="cursor:pointer">Google sign-in setup (one time)</summary>
+        <p class="hint" style="margin-top:10px">Google needs an app ID before this app can use your Drive. It's free and takes a few minutes in Google Cloud Console: make a project, turn on the Google Drive API, make an OAuth client ID of type "Web application," and add this address as an authorized JavaScript origin: <b id="originText"></b>. Paste the client ID here.</p>
+        <div class="row"><input type="text" id="clientId" class="grow" placeholder="…apps.googleusercontent.com"><button id="saveClientId">Save</button></div>
+      </details>
+      <h2>Backup</h2>
+      <div class="card row"><button id="exportBtn">⬇ Save a backup file</button><button id="importBtn">⬆ Load a backup file</button><input type="file" id="importInput" accept=".json" hidden></div>
+    </div></section>
+  </main>
+</div>
+<div class="talk" id="talk">
+  <div class="talk-top"><span class="h" id="talkTitle">Conversation</span></div>
+  <div class="talk-face" id="talkFace"></div>
+  <div class="talk-state h" id="talkState">Getting ready…</div>
+  <div class="talk-you" id="talkYou"></div>
+  <div class="talk-her" id="talkHer"></div>
+  <div class="talk-btns"><button class="round" id="talkMute" title="Pause listening">🎙️</button><button class="primary" id="talkEnd">End conversation</button></div>
+</div>
+<div class="toast" id="toast"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
