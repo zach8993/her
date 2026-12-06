@@ -24,6 +24,9 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const uid = () => Math.random().toString(36).slice(2, 9) + Date.now().toString(36);
 const now = () => Date.now();
 function toast(t, ms = 2600) { const el = $('#toast'); el.textContent = t; el.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('show'), ms); }
+// Turn any kind of error (even odd ones from the AI engine) into readable text
+const errText = e => { if (!e) return 'unknown error'; if (typeof e === 'string') return e; const m = e.message || e.reason?.message || e.error?.message || e.name; if (m) return String(m); try { return JSON.stringify(e).slice(0, 300); } catch { return String(e); } };
+window.addEventListener('unhandledrejection', ev => console.warn('unhandled', ev.reason));
 const fmtDate = t => new Date(t).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const NAMED = { black: '#111111', white: '#f5f5f5', gray: '#888888', red: '#e53935', pink: '#ff2e93', 'hot pink': '#ff3df2', purple: '#9b4dff', violet: '#7a5cff', blue: '#1e6bff', 'sky blue': '#14c8ff', cyan: '#2ee6ff', teal: '#1fe0c4', green: '#2ecc40', lime: '#c6ff1a', yellow: '#ffe600', gold: '#ffd21f', orange: '#ff6a1f', brown: '#8b5a2b', navy: '#1a2b6b' };
 function colorName(hex) {
@@ -200,7 +203,7 @@ async function wake(mode = 'chat') {
       renderCached();
       return engine;
     } catch (e) {
-      setBrainStatus('bad', 'Could not wake her: ' + e.message);
+      setBrainStatus('bad', 'Could not wake her: ' + errText(e));
       engine = null; loadedModel = null;
       throw e;
     }
@@ -363,9 +366,9 @@ async function send(text, opts = {}) {
       rounds++;
       extra = [...extra, { role: 'assistant', content: raw }, { role: 'user', content: `TOOL RESULTS (${self('userName')} can't see this):\n${toolResults.join('\n\n')}\n\nNow answer ${self('userName')} using these results. Don't repeat what you already said.` }];
     }
-    if (!msg.content) msg.content = '…';
+    if (!msg.content || msg.content === 'undefined') msg.content = '…(she went quiet; try asking again)';
   } catch (e) {
-    msg.content = msg.content || `⚠️ ${e.message}`;
+    console.warn(e); msg.content = msg.content || `⚠️ Something went wrong: ${errText(e)}`;
   } finally {
     busy = false; setBusy(false); paint(el, msg, false); touch();
     if (settings.autoSpeak && !voiceMode) speak(msg.content);
