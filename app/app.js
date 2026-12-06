@@ -153,7 +153,8 @@ const MODELS = [
   { key: 'big', base: 'Qwen3.5-9B', label: 'Big', note: 'Smartest, but slower and needs a strong PC.' },
 ];
 let webllm = null, engine = null, loadedModel = null, loading = null, f16 = true;
-const modelId = m => `${m.base}-${f16 ? 'q4f16_1' : 'q4f32_1'}-MLC`;
+const modelId = m => `${m.base}-${f16 && !settings.safeGPU ? 'q4f16_1' : 'q4f32_1'}-MLC`;
+const GPU_ERR = /GPUBuffer|mapAsync|GPU ?device|device (was )?lost|WebGPU|OperationError|Out of memory|DXGI|validation/i;
 function autoPick() {
   // She sizes her brain to the device she's on.
   const ram = nativeSys?.totalRAM || (navigator.deviceMemory && navigator.deviceMemory < 8 ? navigator.deviceMemory : null);
@@ -193,7 +194,10 @@ async function wake(mode = 'chat') {
     try {
       if (engine) { await engine.reload(id); }
       else {
-        engine = await W.CreateWebWorkerMLCEngine(new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }), id, { initProgressCallback: progress });
+        // Inside the Android app (and in safe mode) the brain runs on the page itself, which phone GPUs handle more reliably.
+        engine = (CAP || settings.safeGPU)
+          ? await W.CreateMLCEngine(id, { initProgressCallback: progress })
+          : await W.CreateWebWorkerMLCEngine(new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }), id, { initProgressCallback: progress });
       }
       engine.setInitProgressCallback?.(progress);
       loadedModel = id;
@@ -345,6 +349,7 @@ async function send(text, opts = {}) {
   const el = addMsgEl(msg, true);
   busy = true; setBusy(true);
   try {
+   for (let attempt = 0; ; attempt++) { try {
     if (chat.mode === 'code' && loadedModel !== modelId(chosenModel('code'))) { msg.content = '_(switching to her coding brain…)_'; paint(el, msg, true); }
     await wake(chat.mode || 'chat');
     msg.content = '';
@@ -366,6 +371,19 @@ async function send(text, opts = {}) {
       rounds++;
       extra = [...extra, { role: 'assistant', content: raw }, { role: 'user', content: `TOOL RESULTS (${self('userName')} can't see this):\n${toolResults.join('\n\n')}\n\nNow answer ${self('userName')} using these results. Don't repeat what you already said.` }];
     }
+    break;
+   } catch (e) {
+    // The phone's graphics chip choked: switch to safe mode (a more compatible brain format) and try once more
+    if (attempt === 0 && !settings.safeGPU && GPU_ERR.test(errText(e))) {
+      console.warn('GPU trouble, switching to safe mode', e);
+      settings.safeGPU = true; saveSettings();
+      try { await engine?.unload?.(); } catch {}
+      engine = null; loadedModel = null;
+      msg.content = '_(her graphics chip hiccuped, so she\'s switching to safe mode. The first time, that means downloading a more compatible brain. Hang tight…)_'; paint(el, msg, true);
+      continue;
+    }
+    throw e;
+   } }
     if (!msg.content || msg.content === 'undefined') msg.content = '…(she went quiet; try asking again)';
   } catch (e) {
     console.warn(e); msg.content = msg.content || `⚠️ Something went wrong: ${errText(e)}`;
@@ -831,7 +849,7 @@ async function renderBrain() {
   $('#modelList').innerHTML = [`<label class="model ${settings.model === 'auto' ? 'on' : ''}"><input type="radio" name="mdl" value="auto" ${settings.model === 'auto' ? 'checked' : ''}><div class="grow"><b>Let her decide</b><div class="hint" style="margin:0">She picks the best brain for whatever device she's on. Here: ${MODELS.find(m => m.key === pick).label}.</div></div></label>`,
     ...MODELS.map(m => `<label class="model ${settings.model === m.key ? 'on' : ''}"><input type="radio" name="mdl" value="${m.key}" ${settings.model === m.key ? 'checked' : ''}><div class="grow"><b>${m.label}</b> <span class="hint">${m.base}</span><div class="hint" style="margin:0">${m.note}${vram[m.key] ? ` Needs about ${(vram[m.key] / 1024).toFixed(1)} GB of memory.` : ''}</div></div></label>`)].join('');
   $('#temp').value = settings.temperature; $('#tempVal').textContent = settings.temperature;
-  $('#autoWake').checked = settings.autoWake; $('#allowWeb').checked = settings.allowWeb; $('#autoCoder').checked = settings.autoCoder;
+  $('#autoWake').checked = settings.autoWake; $('#allowWeb').checked = settings.allowWeb; $('#autoCoder').checked = settings.autoCoder; $('#safeGPU').checked = !!settings.safeGPU;
   renderCached();
 }
 async function renderCached() {
@@ -848,6 +866,7 @@ $('#temp').oninput = e => { settings.temperature = +e.target.value; $('#tempVal'
 $('#autoWake').onchange = e => { settings.autoWake = e.target.checked; saveSettings(); };
 $('#allowWeb').onchange = e => { settings.allowWeb = e.target.checked; saveSettings(); };
 $('#autoCoder').onchange = e => { settings.autoCoder = e.target.checked; saveSettings(); };
+$('#safeGPU').onchange = async e => { settings.safeGPU = e.target.checked; saveSettings(); try { await engine?.unload?.(); } catch {} engine = null; loadedModel = null; setBrainStatus('', 'Asleep'); toast(settings.safeGPU ? 'Safe graphics mode on. Tap Wake her up.' : 'Safe graphics mode off. Tap Wake her up.'); };
 $('#modeChip').onclick = () => { if (!chat) return; chat.mode = chat.mode === 'code' ? 'chat' : 'code'; touch(); renderModeChip(); toast(chat.mode === 'code' ? '💻 This chat uses her coding brain' : '💬 This chat uses her everyday brain'); };
 $('#clearCache').onclick = async () => {
   if (!confirm('Delete her downloaded brains from this device? Her memories stay. She\'ll need to download a brain again.')) return;
