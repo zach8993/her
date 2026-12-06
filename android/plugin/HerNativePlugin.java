@@ -10,6 +10,14 @@ import android.os.BatteryManager;
 import android.os.Build;
 import android.os.Environment;
 import android.os.StatFs;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.IntentSenderRequest;
+import androidx.activity.result.contract.ActivityResultContracts;
+import com.google.android.gms.auth.api.identity.AuthorizationRequest;
+import com.google.android.gms.auth.api.identity.AuthorizationResult;
+import com.google.android.gms.auth.api.identity.Identity;
+import com.google.android.gms.common.api.Scope;
+import java.util.Arrays;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -23,6 +31,53 @@ import java.util.Locale;
 @CapacitorPlugin(name = "HerNative")
 public class HerNativePlugin extends Plugin {
     private static final double GB = 1024.0 * 1024.0 * 1024.0;
+    private static final String DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.appdata";
+    private ActivityResultLauncher<IntentSenderRequest> authLauncher;
+    private PluginCall pendingAuth;
+
+    @Override
+    public void load() {
+        // Google sign-in for Drive sync uses the phone's own Google account picker.
+        authLauncher = getActivity().registerForActivityResult(new ActivityResultContracts.StartIntentSenderForResult(), result -> {
+            PluginCall c = pendingAuth;
+            pendingAuth = null;
+            if (c == null) return;
+            try {
+                AuthorizationResult ar = Identity.getAuthorizationClient(getActivity()).getAuthorizationResultFromIntent(result.getData());
+                JSObject r = new JSObject();
+                r.put("token", ar.getAccessToken());
+                c.resolve(r);
+            } catch (Exception e) {
+                c.reject("Google sign-in was cancelled or failed: " + e.getMessage());
+            }
+        });
+    }
+
+    @PluginMethod
+    public void driveToken(PluginCall call) {
+        boolean interactive = Boolean.TRUE.equals(call.getBoolean("interactive", false));
+        AuthorizationRequest req = AuthorizationRequest.builder()
+            .setRequestedScopes(Arrays.asList(new Scope(DRIVE_SCOPE)))
+            .build();
+        Identity.getAuthorizationClient(getActivity()).authorize(req)
+            .addOnSuccessListener(res -> {
+                if (res.hasResolution()) {
+                    if (!interactive || res.getPendingIntent() == null) {
+                        JSObject r = new JSObject();
+                        r.put("token", null);
+                        call.resolve(r);
+                        return;
+                    }
+                    pendingAuth = call;
+                    authLauncher.launch(new IntentSenderRequest.Builder(res.getPendingIntent().getIntentSender()).build());
+                } else {
+                    JSObject r = new JSObject();
+                    r.put("token", res.getAccessToken());
+                    call.resolve(r);
+                }
+            })
+            .addOnFailureListener(e -> call.reject("Google sign-in failed: " + e.getMessage()));
+    }
 
     @PluginMethod
     public void sys(PluginCall call) {

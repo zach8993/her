@@ -856,6 +856,9 @@ $('#clearCache').onclick = async () => {
    Sync: her two selves compare notes through Google Drive
    ===================================================================== */
 const SYNC_FILE = 'her-memory.json';
+// Her's Google sign-in IDs (public identifiers, not secrets). The Windows one also needs its secret pasted once.
+const GOOGLE_IDS = { web: '60096079636-gc1fto7ct979p1lq2qsc2tpi5ucv2hju.apps.googleusercontent.com', desktop: '60096079636-i2jan3f4v6vdj6s1n7vqjgatr5985jto.apps.googleusercontent.com' };
+const clientIdFor = () => settings.clientId || (WIN ? GOOGLE_IDS.desktop : GOOGLE_IDS.web);
 let token = null, tokenExp = 0, gisReady = null, syncing = false;
 function loadGis() {
   return gisReady ||= new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.onload = res; s.onerror = () => { gisReady = null; rej(new Error('could not reach Google')); }; document.head.appendChild(s); });
@@ -863,17 +866,23 @@ function loadGis() {
 async function getToken(interactive) {
   if (token && now() < tokenExp - 60e3) return token;
   try { const t = JSON.parse(sessionStorage.getItem('her-drive-token') || 'null'); if (t && now() < t.exp - 60e3) { token = t.token; tokenExp = t.exp; return token; } } catch {}
+  if (CAP) {
+    const r = await CAP.Plugins.HerNative.driveToken({ interactive }).catch(e => { if (interactive) throw e; return null; });
+    if (!r?.token) return null;
+    token = r.token; tokenExp = now() + 50 * 60e3; settings.driveLinked = true; saveSettings(); return token;
+  }
   if (WIN) {
-    const r = await WIN.driveToken({ interactive, clientId: settings.clientId, clientSecret: settings.clientSecret || '' }).catch(e => { if (interactive) throw e; return null; });
+    if (!settings.clientSecret) { if (interactive) throw new Error('Paste the Windows client secret under "Google sign-in setup" first.'); return null; }
+    const r = await WIN.driveToken({ interactive, clientId: clientIdFor(), clientSecret: settings.clientSecret || '' }).catch(e => { if (interactive) throw e; return null; });
     if (!r) return null;
     token = r.token; tokenExp = now() + r.expiresIn * 1000; settings.driveLinked = true; saveSettings(); return token;
   }
   if (!interactive) return null;
-  if (!settings.clientId) throw new Error('Add your Google app ID first (see "Google sign-in setup" below).');
+
   await loadGis();
   return new Promise((res, rej) => {
     const c = google.accounts.oauth2.initTokenClient({
-      client_id: settings.clientId, scope: 'https://www.googleapis.com/auth/drive.appdata',
+      client_id: clientIdFor(), scope: 'https://www.googleapis.com/auth/drive.appdata',
       callback: r => { if (r.error) return rej(new Error(r.error)); token = r.access_token; tokenExp = now() + r.expires_in * 1000; try { sessionStorage.setItem('her-drive-token', JSON.stringify({ token, exp: tokenExp })); } catch {} settings.driveLinked = true; saveSettings(); res(token); },
       error_callback: e => rej(new Error(e.type === 'popup_closed' ? 'sign-in window was closed' : e.message || e.type)),
     });
@@ -952,9 +961,11 @@ $('#syncNow').onclick = () => syncNow(true);
 $('#wifiOnly').onchange = e => { settings.wifiOnly = e.target.checked; saveSettings(); };
 $('#autoSync').onchange = e => { settings.autoSync = e.target.checked; saveSettings(); };
 $('#saveClientId').onclick = () => { settings.clientId = $('#clientId').value.trim(); if ($('#clientSecret')) settings.clientSecret = $('#clientSecret').value.trim(); saveSettings(); toast('Saved. Now tap Connect Google Drive.'); };
+if (!WIN) $('#clientId').closest('details').style.display = 'none';   // phone and web need no setup
 if (WIN) {
-  $('#clientId').insertAdjacentHTML('afterend', '<input type="password" id="clientSecret" class="grow" placeholder="client secret">');
-  $('#originText').closest('p').innerHTML = 'Google needs an app ID before Her can use your Drive. In Google Cloud Console: make a project, turn on the Google Drive API, and make an OAuth client ID of type <b>Desktop app</b>. Paste its client ID and client secret here. (The phone uses a separate "Web application" ID.)';
+  $('#clientId').insertAdjacentHTML('afterend', '<input type="password" id="clientSecret" class="grow" placeholder="client secret (starts with GOCSPX-)">');
+  $('#clientId').closest('details').open = true;
+  $('#originText').closest('p').innerHTML = 'One time only: paste the <b>client secret</b> of the "Her Windows app" sign-in ID (from Google Cloud, it starts with GOCSPX-) and tap Save. Leave the ID box empty, Her already knows it.';
   $('#brainView .page').insertAdjacentHTML('beforeend', '<h2>Windows</h2><div class="card"><label class="switch"><input type="checkbox" id="startWin"> Start her when Windows starts (quietly, in the tray)</label><label class="switch"><input type="checkbox" id="stayTray"> Keep her running in the tray when the window is closed</label><div class="row" style="margin-top:6px"><button id="workBtn">📂 Open her Workbench folder</button><button id="restartBtn">↻ Restart her</button><button id="quitBtn">⏻ Quit her completely</button></div></div>');
   setTimeout(() => { $('#quitBtn').onclick = () => WIN.quit(); $('#workBtn').onclick = () => WIN.openWorkbench(); $('#restartBtn').onclick = () => WIN.restart(); });
   WIN.prefs().then(p => { $('#startWin').checked = !!p.startWithWindows; $('#stayTray').checked = p.stayInTray !== false; });
