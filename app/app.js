@@ -326,6 +326,10 @@ function systemPrompt(question) {
     settings.allowWeb ? '[[search: query]] look something up online. You will get the results and then answer.' : '(Web lookups are turned off.)',
     '[[calc: expression]] do math exactly, e.g. [[calc: 1250*0.15]]. Always use this for math instead of guessing.',
     '[[device]] check this device: memory, storage, battery, chip.',
+    ...(WIN ? ['[[findfile: words]] search every drive on this PC for files or folders by name (e.g. [[findfile: zelda save]]). You get the matches, then tell him where they are.',
+      '[[media: command]] control music/video: play, pause, next, previous, mute, volume up, volume down, volume 40.',
+      '[[screen]] read the program he is using right now (window title, buttons, visible text) so you can help with it.',
+      '[[look]] take a picture of the program he is using and look at it, for when [[screen]] is not enough (games, images, videos).'] : []),
     ...(NATIVE ? [WIN ? '[[apps]] see which apps are open on this PC right now.' : '[[apps]] see which apps are installed on this phone.', '[[open: app name, file path, or web address]] open something on this device for him. Only when he asks.'] : []),
     `[[look: key=value, ...]] change how you look. Keys: hair (${LOOK_OPTIONS.hair.join('/')}), hairColor, skin, eyes (${LOOK_OPTIONS.eyes.join('/')}), eyeColor, mouth (${LOOK_OPTIONS.mouth.join('/')}), hat (${LOOK_OPTIONS.hat.join('/')}), glasses (${LOOK_OPTIONS.glasses.join('/')}), top (${LOOK_OPTIONS.top.join('/')}), topColor, accent, headphones (yes/no), earrings (yes/no), freckles (yes/no), blush (yes/no), tag (short text). Colors are hex like #ff2e93.`,
     `[[theme: key=value, ...]] restyle the app. Keys: preset (${Object.keys(PRESETS).join('/')}), ${Object.keys(COLOR_KEYS).join(', ')}, font (${Object.keys(FONTS).join('/')}).`,
@@ -356,7 +360,7 @@ function ensureChat(firstText) {
 }
 function touch() { chat.t = now(); save(); renderChatList(); }
 
-const TAG_RE = /\[\[\s*(remember|search|calc|device|look|theme|journal|note|name|apps|open)\b\s*:?\s*([\s\S]*?)\]\]/gi;
+const TAG_RE = /\[\[\s*(remember|search|calc|device|look|theme|journal|note|name|apps|open|findfile|media|screen|look)\b\s*:?\s*([\s\S]*?)\]\]/gi;
 const stripTags = s => s.replace(TAG_RE, '').replace(/\[\[[^\]]*$/, '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
 const stripThink = s => s.replace(/<think>[\s\S]*?(<\/think>|$)/g, '');
 function parseKV(s) { const o = {}; for (const part of s.split(/[,;\n]/)) { const m = part.match(/^\s*([a-z0-9]+)\s*[=:]\s*(.+?)\s*$/i); if (m) o[m[1]] = m[2].replace(/^["']|["']$/g, ''); } return o; }
@@ -416,6 +420,18 @@ async function send(text, opts = {}) {
     let extra = [];
     const quick = looksLikeMath(text);
     if (quick) extra.push({ role: 'user', content: `(App note: the exact answer to ${quick.expr} is ${quick.value}.)` });
+    if (WIN && attempt === 0) {
+      try {
+        if (MEDIA_RE.test(text)) msg.acts.push('🎵 ' + await WIN.media(text));
+        if (FIND_RE.test(text)) extra.push({ role: 'user', content: 'TOOL RESULTS:\n' + await findFilesFor(text, msg) });
+        if (SCREEN_RE.test(text)) {
+          const t = await readScreen(msg);
+          extra.push({ role: 'user', content: 'TOOL RESULTS:\n' + t });
+          if (/\b(look|see|picture|screenshot|image|game|video)\b/i.test(text) || t.length < 400) extra.push({ role: 'user', content: 'TOOL RESULTS:\n' + await lookAtScreen(msg, text) });
+        }
+        paint(el, msg, true);
+      } catch (e) { console.warn('pc tools', e); }
+    }
     for (const [re, fn] of [[WANTS_LOOK, designLook], [WANTS_THEME, designTheme]]) {
       if (!re.test(text) || (fn === designLook && !/\byou(r|rself)?\b/i.test(text))) continue;
       try { const note = await fn(text, msg); if (note) extra.push({ role: 'user', content: note }); paint(el, msg, true); }
@@ -494,6 +510,10 @@ async function runTags(raw, msg) {
       if (kind === 'calc') { const v = calc(arg); toolResults.push(`${arg} = ${v}`); msg.acts.push(`🧮 ${arg} = ${v}`); }
       if (kind === 'search') { if (!settings.allowWeb) toolResults.push('Web lookups are turned off.'); else { msg.acts.push('🔎 looked up: ' + arg); toolResults.push(`Search results for "${arg}":\n` + await webSearch(arg)); } }
       if (kind === 'device') { msg.acts.push('📟 checked this device'); toolResults.push('This device right now:\n' + await deviceReport({ 'Her brain': loadedModel || 'not loaded', 'Her self on this device': settings.deviceName, ...(await nativeExtra()) })); }
+      if (kind === 'findfile' && WIN && arg) { const r = await findFilesFor(arg, msg); toolResults.push(r); }
+      if (kind === 'media' && WIN && arg) { msg.acts.push('🎵 ' + await WIN.media(arg)); }
+      if (kind === 'screen' && WIN) { toolResults.push(await readScreen(msg)); }
+      if (kind === 'look' && WIN) { toolResults.push(await lookAtScreen(msg, '')); }
       if (kind === 'apps' && NATIVE) { msg.acts.push('🪟 checked open apps'); toolResults.push('Open apps (name | window | memory):\n' + (await NATIVE.apps()).join('\n')); }
       if (kind === 'open' && NATIVE && arg) { const r = await NATIVE.open(arg); msg.acts.push('🚀 ' + r); toolResults.push(r); }
     } catch (e) { toolResults.push(`${kind} failed: ${e.message}`); }
@@ -508,6 +528,50 @@ async function nativeExtra() {
   if (!NATIVE) return {};
   const x = nativeSys = await NATIVE.sys();
   return { 'System': x.platform + ' (' + x.hostname + ')', 'Real RAM': `${x.totalRAM} GB total, ${x.freeRAM} GB free`, 'Processor': `${x.cpu} (${x.threads} threads)`, 'Graphics chip': x.gpu, 'Drives': x.disks.join('; '), 'Battery': x.battery || 'none / plugged in', 'PC on for': x.uptimeHours + ' hours', 'Her app is using': x.appRAM + ' GB' };
+}
+
+/* ---------- PC powers: find files, media, reading and seeing the screen ---------- */
+const FIND_RE = /\b(find|where('?s| is| are| did)|locate|search (for|my)|look for)\b[^?!]{0,80}\b(files?|folders?|pdf|photos?|pictures?|pics|videos?|songs?|music|docs?|documents?|roms?|saves?|downloads?|installers?|screenshots?|recordings?)\b/i;
+const MEDIA_RE = /\b(pause|resume|skip|next (song|track)|previous (song|track)|last (song|track)|mute|unmute|volume|louder|quieter|turn (it|the music|the volume|this|that) (up|down))\b|\bplay (the |my )?(music|song|video)\b/i;
+const SCREEN_RE = /\b(look at|see|check|read|what'?s on|whats on|what is on|help (me )?with|explain)\b[^.?!]{0,30}\b(my |the |this )?(screen|window|program|app i'?m in|game i'?m in|error)\b/i;
+async function findFilesFor(q, msg) {
+  msg.acts.push('🔍 searched your PC');
+  const r = await WIN.findFiles(q);
+  if (!r.ok) return r.note;
+  msg.files = r.results.slice(0, 12);
+  if (!r.results.length) return `No files or folders on the PC match "${q}". (${r.total.toLocaleString()} items checked.)`;
+  return `Matches for "${q}" (newest first is not guaranteed; ${r.total.toLocaleString()} items on the PC):\n` + r.results.slice(0, 15).map(f => `- ${f.path}${f.folder ? ' (folder)' : ` (${(f.size / 1e6).toFixed(1)} MB, changed ${new Date(f.modified).toLocaleDateString()})`}`).join('\n') + '\nTell him the best match and where it is. The app shows Open buttons under your reply.';
+}
+async function readScreen(msg) {
+  msg.acts.push('🖥️ read your screen');
+  const r = await WIN.screenText();
+  if (!r.ok) return r.text;
+  return `He is using: "${r.title}" (program: ${r.program || 'unknown'}).\nWhat's in that window (control type: text):\n${r.text || '(the program did not share its contents)'}`;
+}
+let visionEngine = null, visionLoading = null;
+const shots = new Map();
+async function describeImage(dataUrl, question) {
+  if (!visionEngine) {
+    visionLoading ||= (async () => {
+      const W = await lib(); const g = await getGpuInfo();
+      const id = `Phi-3.5-vision-instruct-${g.f16 ? 'q4f16_1' : 'q4f32_1'}-MLC`;
+      toast('👁 Loading her eyes. The first time downloads about 2.5 GB.', 6000);
+      return W.CreateWebWorkerMLCEngine(new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }), id, { initProgressCallback: r => { $('#devLine').textContent = 'Eyes: ' + Math.round((r.progress || 0) * 100) + '%'; } });
+    })();
+    try { visionEngine = await visionLoading; } finally { visionLoading = null; $('#devLine').textContent = `Awake on ${settings.deviceName}`; }
+  }
+  const r = await visionEngine.chat.completions.create({ messages: [{ role: 'user', content: [
+    { type: 'text', text: `This is a screenshot of a program on a PC. Describe what program it is and what is on screen in detail: menus, buttons, any text, numbers, errors or warnings, and what the person seems to be doing. ${question ? 'The person asked: ' + question : ''}` },
+    { type: 'image_url', image_url: { url: dataUrl } }] }], max_tokens: 500, temperature: 0.2 });
+  return r.choices[0].message.content;
+}
+async function lookAtScreen(msg, question) {
+  msg.acts.push('👁 looked at your screen');
+  const shot = await WIN.screenshot();
+  if (!shot.ok) return 'I could not take a picture of the screen.';
+  shots.set(msg.id, shot.image);   // shown in this chat only, never saved or synced
+  const seen = await describeImage(shot.image, question);
+  return `Picture of "${shot.title}" (${shot.program || 'program'}). What your eyes saw:\n${seen}`;
 }
 
 /* ---------- code blocks: save, run, copy ---------- */
@@ -539,6 +603,8 @@ function decorateCode(el, m) {
   });
 }
 $('#messages').addEventListener('click', async e => {
+  const fb = e.target.closest('[data-f]');
+  if (fb && WIN && chat) { const m = chat.messages.find(x => x.id === fb.closest('.msg').dataset.id); const f = m?.files?.[+fb.dataset.i]; if (f) { if (fb.dataset.f === 'open') WIN.open(f.path); else WIN.showInFolder(f.path); } return; }
   const btn = e.target.closest('.codebar button, .runout button'); if (!btn || !chat) return;
   const el = btn.closest('.msg'), m = chat.messages.find(x => x.id === el.dataset.id); if (!m) return;
   if (btn.closest('.runout')) { const r = btn.closest('.runout'); go('chatView'); send(btn.dataset.r === 'fix' ? `I ran ${r.dataset.name} and got this:\n\`\`\`\n${r.dataset.out}\n\`\`\`\nCan you fix it?` : `I ran ${r.dataset.name}. Here's what it printed:\n\`\`\`\n${r.dataset.out}\n\`\`\``); return; }
@@ -597,6 +663,13 @@ function paint(el, m, typing) {
   const acts = el.querySelector('.acts'); if (!acts) return;
   if (typing) { acts.innerHTML = (m.acts || []).map(a => `<span class="tag did">${esc(a)}</span>`).join(''); return; }
   decorateCode(el, m);
+  el.querySelector('.files')?.remove(); el.querySelector('.shot')?.remove();
+  if (m.files?.length) {
+    const box = document.createElement('div'); box.className = 'files card'; box.style.cssText = 'padding:8px 12px;margin:8px 0';
+    box.innerHTML = m.files.map((f, i) => `<div class="item"><div class="text">${f.folder ? '📁' : '📄'} ${esc(f.path.replace(/[\\/]$/, '').split(/[\\/]/).pop())}<div class="sub">${esc(f.path)}</div></div>${WIN ? `<button class="small" data-f="open" data-i="${i}">Open</button><button class="small" data-f="show" data-i="${i}">Show</button>` : ''}</div>`).join('');
+    el.querySelector('.acts').before(box);
+  }
+  if (shots.has(m.id)) { const im = document.createElement('img'); im.className = 'shot'; im.src = shots.get(m.id); im.style.cssText = 'max-width:100%;border-radius:12px;border:2px solid var(--line);margin:8px 0'; el.querySelector('.acts').before(im); }
   acts.innerHTML = `<button data-a="speak" title="Read aloud">🔊</button><button data-a="copy" title="Copy">📋</button><button data-a="good" title="Good answer">👍</button><button data-a="fix" title="Correct her">✏️</button>`
     + (m.dev && m.dev !== settings.deviceName ? `<span class="tag">from her ${esc(m.dev)} self</span>` : '')
     + (m.acts || []).map(a => `<span class="tag did">${esc(a)}</span>`).join('');
