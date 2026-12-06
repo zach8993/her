@@ -399,7 +399,7 @@ async function designTheme(request, msg) {
   return `(App note: you just restyled the app${d.preset ? ' using the ' + d.preset + ' preset' : ''}${d.font ? ' with ' + d.font + ' lettering' : ''}. ${why ? 'Your reason: ' + why : ''} Tell ${self('userName')} what you went for, in words, never color codes. Do not use [[theme]].)`;
 }
 
-const CODE_RE = /```|\b(code|coding|script|python|javascript|html|css|program(ming)?|bug|debug|compile|arduino|json|regex|powershell|batch file|web ?page|website|github|syntax|traceback|stack trace|node\.?js|raspberry pi)\b/i;
+const CODE_RE = /```|\b(code|coding|script|python|javascript|html|css|programming|bug|debug|compile|arduino|json|regex|powershell|batch file|web ?page|website|github|syntax|traceback|stack trace|node\.?js|raspberry pi)\b/i;
 async function send(text, opts = {}) {
   text = text.trim(); if (!text || busy) return;
   $('#input').value = ''; autoGrow();
@@ -427,7 +427,7 @@ async function send(text, opts = {}) {
         if (SCREEN_RE.test(text)) {
           const t = await readScreen(msg);
           extra.push({ role: 'user', content: 'TOOL RESULTS:\n' + t });
-          if (/\b(look|see|picture|screenshot|image|game|video)\b/i.test(text) || t.length < 400) extra.push({ role: 'user', content: 'TOOL RESULTS:\n' + await lookAtScreen(msg, text) });
+          if (/\b(look at|see|picture|screenshot|image|game|video)\b/i.test(text) || t.length < 150) extra.push({ role: 'user', content: 'TOOL RESULTS:\n' + await lookAtScreen(msg, text) });
         }
         paint(el, msg, true);
       } catch (e) { console.warn('pc tools', e); }
@@ -482,7 +482,7 @@ function buildMessages(question, extra) {
 let stopFlag = false;
 async function generate(messages, el, prefix) {
   stopFlag = false;
-  const stream = await engine.chat.completions.create({ messages, stream: true, temperature: settings.temperature, max_tokens: 900, ...thinkOpt() });
+  const stream = await engine.chat.completions.create({ messages, stream: true, temperature: settings.temperature, max_tokens: 900, frequency_penalty: 0.5, presence_penalty: 0.3, ...thinkOpt() });
   let raw = '';
   for await (const ch of stream) {
     raw += ch.choices?.[0]?.delta?.content || '';
@@ -546,7 +546,7 @@ async function readScreen(msg) {
   msg.acts.push('🖥️ read your screen');
   const r = await WIN.screenText();
   if (!r.ok) return r.text;
-  return `He is using: "${r.title}" (program: ${r.program || 'unknown'}).\nWhat's in that window (control type: text):\n${r.text || '(the program did not share its contents)'}`;
+  return `He is using: "${r.title}" (program: ${r.program || 'unknown'}).\nWhat's in that window (control type: text):\n${(r.text || '(the program did not share its contents)').slice(0, 5000)}\n\nThis text is what is on HIS screen, not something he said to you. Start by naming the program he's in, then help with what he asked about it.`;
 }
 let visionEngine = null, visionLoading = null;
 const shots = new Map();
@@ -563,7 +563,10 @@ async function describeImage(dataUrl, question) {
   const r = await visionEngine.chat.completions.create({ messages: [{ role: 'user', content: [
     { type: 'text', text: `This is a screenshot of a program on a PC. Describe what program it is and what is on screen in detail: menus, buttons, any text, numbers, errors or warnings, and what the person seems to be doing. ${question ? 'The person asked: ' + question : ''}` },
     { type: 'image_url', image_url: { url: dataUrl } }] }], max_tokens: 500, temperature: 0.2 });
-  return r.choices[0].message.content;
+  const out = r.choices[0].message.content;
+  // free the graphics memory her eyes use, so her main brain has room
+  try { await visionEngine.unload(); } catch {} visionEngine = null;
+  return out;
 }
 async function lookAtScreen(msg, question) {
   msg.acts.push('👁 looked at your screen');
